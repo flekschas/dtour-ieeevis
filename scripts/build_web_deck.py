@@ -8,6 +8,9 @@ swaps the media for the web encodings in `assets/web/`, the dtour widgets for if
 webapp in `site/app/` (same origin, so linked selections work), and the Fashion MNIST image widget for
 the standalone `<fm-images>` element (`site/fm-images.js`). The live notebook stays untouched.
 
+It also adds the link preview tags from `[tool.marimo.opengraph]` in the notebook's PEP 723 header,
+which `marimo export html` leaves out (only `marimo run` and `edit` serve them). The <title> stays.
+
 Note: `marimo.toml` overrides MARIMO_OUTPUT_MAX_BYTES, so leave `output_max_bytes` out of it.
 """
 
@@ -16,6 +19,7 @@ import json
 import re
 import shutil
 import sys
+import tomllib
 from html import escape
 from pathlib import Path
 from urllib.parse import quote
@@ -24,6 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "assets"
 WEB = ASSETS / "web"
 SITE = ROOT / "site"
+NOTEBOOK = ROOT / "ieee-vis-2026.py"
 
 # The notebook's color maps: dtour.build_color_map(sorted labels, theme="dark")
 FMNIST_COLORS = {
@@ -128,6 +133,31 @@ def to_js(value):
     return text.replace("<", "\\u003C").replace(">", "\\u003E").replace("&", "\\u0026")
 
 
+def opengraph():
+    """`[tool.marimo.opengraph]` from the notebook's PEP 723 header."""
+    header = re.search(r"^# /// script$(.*?)^# ///$", NOTEBOOK.read_text(encoding="utf-8"), re.M | re.S)
+    toml = "\n".join(line.removeprefix("#").removeprefix(" ") for line in header[1].splitlines())
+    return tomllib.loads(toml).get("tool", {}).get("marimo", {}).get("opengraph", {})
+
+
+def with_link_preview(deck):
+    """Replace marimo's default description ("a marimo app") with the notebook's OpenGraph tags."""
+    og = opengraph()
+    head, sep, rest = deck.partition("</head>")
+    head = re.sub(r'\s*<meta (?:name="description"|property="og:[a-z:]+"|name="twitter:[a-z:]+") [^>]*/>', "", head)
+    tags = []
+    if title := og.get("title"):
+        tags.append(f'<meta property="og:title" content="{escape(title)}" />')
+    if description := og.get("description"):
+        tags += [
+            f'<meta name="description" content="{escape(description)}" />',
+            f'<meta property="og:description" content="{escape(description)}" />',
+        ]
+    if tags:
+        tags.append('<meta property="og:type" content="website" />')
+    return head.rstrip() + "\n" + "".join(f"    {tag}\n" for tag in tags) + sep + rest
+
+
 def main():
     deck = (ROOT / "deck.html").read_text(encoding="utf-8")
 
@@ -183,6 +213,8 @@ def main():
     }
     models = [n for n in models if n["model_id"] not in removed_models | layouts]
     deck = deck[:start] + to_js(models) + deck[end:]
+
+    deck = with_link_preview(deck)
 
     head, body, tail = deck.rpartition("</body>")
     deck = head + '<script type="module" src="fm-images.js"></script>\n' + body + tail

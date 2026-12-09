@@ -13,6 +13,10 @@
 # [tool.marimo.display]
 # theme = "dark"
 #
+# [tool.marimo.opengraph]
+# title = "dtour Introduction"
+# description = "Slides from IEEE VIS '26"
+#
 # [tool.uv]
 # # dtour is ours: take new releases right away despite the global `exclude-newer` cutoff
 # exclude-newer-package = { dtour = false }
